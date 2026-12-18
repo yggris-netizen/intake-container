@@ -4,6 +4,7 @@ from intake.db.session import get_engine
 from intake.domain import keys
 from intake.domain.schemas import RunScope
 from intake.pipeline.stages import extract, evidence, fetch, upsert
+from intake.review import queue as review_queue
 
 
 def run_research(scope: RunScope, storage_dir: Path) -> dict[str, int]:
@@ -58,4 +59,5 @@ def run_research(scope: RunScope, storage_dir: Path) -> dict[str, int]:
                 source_key=sk, evidence_key=ev_key, document_page=sc.page_number,
             )
             summary["specs"] += 1
+    review_queue.scan_missing_evidence(engine)
     return summary

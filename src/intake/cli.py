@@ -15,8 +15,12 @@ from intake.observability.logging import configure_logging
 app = typer.Typer(help="MedTech Intake Container CLI")
 db_app = typer.Typer(help="Database commands")
 intake_app = typer.Typer(help="Intake pipeline commands")
+review_app = typer.Typer(help="Review queue commands")
+export_app = typer.Typer(help="Export commands")
 app.add_typer(db_app, name="db")
 app.add_typer(intake_app, name="intake")
+app.add_typer(review_app, name="review")
+app.add_typer(export_app, name="export")
 
 
 @app.callback()
@@ -55,8 +59,7 @@ def intake_run(
     batch: str = typer.Option(..., "--batch", help="Batch label"),
     storage_dir: str = typer.Option("var/storage", "--storage-dir"),
     local_pdf: str | None = typer.Option(
-        None, "--local-pdf",
-        help="Path to a locally saved PDF; replaces source_urls",
+        None, "--local-pdf", help="Path to a locally saved PDF; replaces source_urls"
     ),
 ) -> None:
     """Run the vertical slice on scope.source_urls."""
@@ -79,3 +82,50 @@ def intake_run(
 
     summary = run_research(sc, Path(storage_dir))
     typer.echo(json.dumps({"batch": batch, **summary}, ensure_ascii=False))
+
+
+@review_app.command("list")
+def review_list(
+    status: str = typer.Option("open", "--status", help="open|resolved|rejected"),
+) -> None:
+    """List review items."""
+    from intake.review.queue import list_open
+
+    rows = list_open(get_engine(), status=status)
+    typer.echo(json.dumps(rows, ensure_ascii=False, default=str))
+
+
+@review_app.command("resolve")
+def review_resolve(
+    review_key: str = typer.Argument(..., help="review_key"),
+    decision: str = typer.Option(..., "--decision", help="accept|reject|edit"),
+    notes: str = typer.Option("", "--notes"),
+) -> None:
+    """Resolve a review item."""
+    from intake.review.queue import resolve_review
+
+    try:
+        ok = resolve_review(get_engine(), review_key, decision, notes)
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=2)
+    if not ok:
+        typer.echo(f"review item not found or not open: {review_key}", err=True)
+        raise typer.Exit(code=1)
+    typer.echo("resolved")
+
+
+@export_app.command("csv")
+def export_csv_cmd(
+    run_key: str | None = typer.Option(None, "--run-key"),
+    out: str = typer.Option("./out", "--out"),
+) -> None:
+    """Export CSV package from intake views and validate it."""
+    from intake.export.csv_export import export_csv as do_export
+
+    try:
+        counts = do_export(Path(out), run_key=run_key)
+    except Exception as exc:
+        typer.echo(f"export failed: {exc}", err=True)
+        raise typer.Exit(code=1)
+    typer.echo(json.dumps(counts, ensure_ascii=False))
