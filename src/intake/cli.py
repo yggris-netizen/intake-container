@@ -17,10 +17,12 @@ db_app = typer.Typer(help="Database commands")
 intake_app = typer.Typer(help="Intake pipeline commands")
 review_app = typer.Typer(help="Review queue commands")
 export_app = typer.Typer(help="Export commands")
+llm_app = typer.Typer(help="LLM commands")
 app.add_typer(db_app, name="db")
 app.add_typer(intake_app, name="intake")
 app.add_typer(review_app, name="review")
 app.add_typer(export_app, name="export")
+app.add_typer(llm_app, name="llm")
 
 
 @app.callback()
@@ -129,3 +131,25 @@ def export_csv_cmd(
         typer.echo(f"export failed: {exc}", err=True)
         raise typer.Exit(code=1)
     typer.echo(json.dumps(counts, ensure_ascii=False))
+
+
+@llm_app.command("stats")
+def llm_stats(
+    run_key: str = typer.Option(..., "--run-key", help="run_key"),
+) -> None:
+    """Aggregate llm_call rows for a run."""
+    from sqlalchemy import text
+
+    with get_engine().connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT provider, model, count(*) AS calls, "
+                "coalesce(sum(tokens_in),0) AS tokens_in, "
+                "coalesce(sum(tokens_out),0) AS tokens_out, "
+                "coalesce(avg(latency_ms),0) AS avg_latency_ms "
+                "FROM intake.llm_call WHERE run_key = :rk "
+                "GROUP BY provider, model ORDER BY provider, model"
+            ),
+            {"rk": run_key},
+        ).mappings().all()
+    typer.echo(json.dumps([dict(r) for r in rows], ensure_ascii=False, default=str))

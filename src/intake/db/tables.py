@@ -239,3 +239,16 @@ review_item_table = Table(
     Column("notes", Text),
     *_ts(),
 )
+
+
+llm_cache_table = Table(
+    "llm_cache", metadata,
+    _pk(),
+    Column("cache_key", Text, nullable=False, unique=True),
+    Column("prompt_hash", Text, nullable=False),
+    Column("content_hash", Text, nullable=False),
+    Column("model", Text, nullable=False),
+    Column("provider", Text, nullable=False),
+    Column("response_json", JSONB, nullable=False),
+    *_ts(),
+)
