@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     translation_enabled: bool = False
     scope_object_types: str = "devices"
 
+    @property
+    def object_types_list(self) -> list[str]:
+        return [s.strip() for s in self.scope_object_types.split(',') if s.strip()]
+
 
 @lru_cache
 def get_settings() -> Settings:

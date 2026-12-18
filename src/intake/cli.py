@@ -63,6 +63,11 @@ def intake_run(
     local_pdf: str | None = typer.Option(
         None, "--local-pdf", help="Path to a locally saved PDF; replaces source_urls"
     ),
+    resume_run_key: str | None = typer.Option(
+        None, "--resume", help="Resume a paused/completed run by run_key"
+    ),
+    token_budget: int | None = typer.Option(None, "--token-budget"),
+    translation: str | None = typer.Option(None, "--translation", help="on|off"),
 ) -> None:
     """Run the vertical slice on scope.source_urls."""
     from intake.domain.schemas import RunScope
@@ -82,8 +87,45 @@ def intake_run(
             raise typer.Exit(code=2)
         sc = sc.model_copy(update={"source_urls": [p.as_uri()]})
 
-    summary = run_research(sc, Path(storage_dir))
+    te: bool | None = None
+    if translation is not None:
+        if translation not in ("on", "off"):
+            typer.echo("--translation must be on|off", err=True)
+            raise typer.Exit(code=2)
+        te = translation == "on"
+
+    summary = run_research(
+        sc, Path(storage_dir), batch_label=batch,
+        resume_run_key=resume_run_key, token_budget=token_budget,
+        translation_enabled=te,
+    )
     typer.echo(json.dumps({"batch": batch, **summary}, ensure_ascii=False))
+
+
+@intake_app.command("status")
+def intake_status(
+    run_key: str = typer.Option(..., "--run-key", help="run_key"),
+) -> None:
+    """Show run status and job counters."""
+    from intake.pipeline import runs
+
+    engine = get_engine()
+    run = runs.get_run(engine, run_key)
+    if run is None:
+        typer.echo(f"run not found: {run_key}", err=True)
+        raise typer.Exit(code=1)
+    jobs = runs.list_jobs(engine, run_key)
+    out = {
+        "run": run,
+        "jobs": {
+            "total": len(jobs),
+            "completed": sum(1 for j in jobs if j["status"] == "completed"),
+            "paused": sum(1 for j in jobs if j["status"] == "paused"),
+            "failed": sum(1 for j in jobs if j["status"] == "failed"),
+            "active": sum(1 for j in jobs if j["status"] in ("pending", "in_progress")),
+        },
+    }
+    typer.echo(json.dumps(out, ensure_ascii=False, default=str))
 
 
 @review_app.command("list")
