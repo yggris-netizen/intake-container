@@ -137,3 +137,23 @@ def upsert_specification(engine: Engine, *, equipment_key: str, parameter_code: 
         ).on_conflict_do_nothing(index_elements=["specification_key"])
         conn.execute(stmt)
     return spk
+
+def upsert_document_chunk(engine: Engine, *, document_key: str, page_from: int,
+                          page_to: int, text_original: str,
+                          section_heading: str | None = None) -> str:
+    import hashlib
+    checksum = hashlib.sha256((text_original or "").encode("utf-8")).hexdigest()[:16]
+    ck = keys.document_chunk_key(document_key, page_from, page_to, checksum)
+    with engine.begin() as conn:
+        stmt = pg_insert(T.document_chunk_table).values(
+            chunk_key=ck,
+            document_key=document_key,
+            page_from=page_from,
+            page_to=page_to,
+            section_heading=section_heading,
+            chunk_type="page",
+            text_original=text_original,
+            checksum=checksum,
+        ).on_conflict_do_nothing(index_elements=["chunk_key"])
+        conn.execute(stmt)
+    return ck

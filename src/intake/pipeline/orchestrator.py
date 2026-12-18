@@ -61,6 +61,10 @@ def _process_url(engine, url: str, scope: RunScope, storage_dir: Path,
         upsert.upsert_document_page(
             engine, document_key=doc_key, page_number=page.page_number, text=page.text,
         )
+        upsert.upsert_document_chunk(
+            engine, document_key=doc_key, page_from=page.page_number,
+            page_to=page.page_number, text_original=page.text,
+        )
 
     for sc in evidence.extract_specs(dt.pages):
         ev_key = upsert.upsert_evidence(

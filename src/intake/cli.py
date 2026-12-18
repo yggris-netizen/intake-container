@@ -195,3 +195,22 @@ def llm_stats(
             {"rk": run_key},
         ).mappings().all()
     typer.echo(json.dumps([dict(r) for r in rows], ensure_ascii=False, default=str))
+
+@intake_app.command("search")
+def intake_search(
+    query: str = typer.Option(..., "--query", help="FTS query"),
+    limit: int = typer.Option(10, "--limit"),
+) -> None:
+    """Full-text search over document_chunk."""
+    with get_engine().connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT chunk_key, document_key, page_from, page_to, "
+                "ts_rank(search_tsv, plainto_tsquery('simple', :q)) AS rank "
+                "FROM intake.document_chunk "
+                "WHERE search_tsv @@ plainto_tsquery('simple', :q) "
+                "ORDER BY rank DESC LIMIT :l"
+            ),
+            {"q": query, "l": limit},
+        ).mappings().all()
+    typer.echo(json.dumps([dict(r) for r in rows], ensure_ascii=False, default=str))
