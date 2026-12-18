@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     translation_enabled: bool = False
     scope_object_types: str = "devices"
+    user_agent: str = "Mozilla/5.0 (compatible; MedTechIntake/0.1; +https://github.com/yggris-netizen/intake-container)"
 
     @property
     def object_types_list(self) -> list[str]:

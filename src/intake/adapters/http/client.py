@@ -9,25 +9,48 @@ from tenacity import retry, stop_after_attempt, wait_exponential
 
 from intake.domain.schemas import FetchResult
 
-_USER_AGENT = "MedTechIntake/0.1 (research; contact: yggris@gmail.com)"
+def _ua() -> str:
+    from intake.config import get_settings
+    return get_settings().user_agent
 
 
 def _check_robots(url: str) -> None:
+    """RFC 9309 compliant robots.txt check.
+
+    2xx -> parse and enforce
+    4xx except 429 -> unavailable permanently; RFC 9309 §2.3.1.2: allow all
+    429 / 5xx / network error -> unavailable temporarily; disallow (conservative)
+    """
     p = urlparse(url)
-    robots_url = f"{p.scheme}://{p.netloc}/robots.txt"
-    rp = RobotFileParser()
-    rp.set_url(robots_url)
-    try:
-        rp.read()
-    except Exception:
+    if p.scheme not in ("http", "https") or not p.netloc:
         return
-    if not rp.can_fetch("MedTechIntake", url):
-        raise PermissionError(f"robots.txt disallows {url}")
+    robots_url = f"{p.scheme}://{p.netloc}/robots.txt"
+    try:
+        with httpx.Client(timeout=10.0, follow_redirects=True,
+                          headers={"User-Agent": _ua()}) as client:
+            r = client.get(robots_url)
+    except httpx.HTTPError as exc:
+        raise PermissionError(
+            f"robots.txt unreachable: {robots_url} ({exc})"
+        ) from exc
+    if r.status_code == 200:
+        rp = RobotFileParser()
+        rp.parse(r.text.splitlines())
+        if not rp.can_fetch("MedTechIntake", url):
+            raise PermissionError(f"robots.txt disallows {url}")
+        return
+    if r.status_code == 429 or r.status_code >= 500:
+        raise PermissionError(
+            f"robots.txt unavailable ({r.status_code}): {robots_url}"
+        )
+    # 4xx except 429 -> unavailable permanently -> allow (RFC 9309)
+    return
 
 
 @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=0.5, max=4), reraise=True)
 def _get(url: str) -> httpx.Response:
-    headers = {"User-Agent": _USER_AGENT}
+    p = urlparse(url)
+    headers = {"User-Agent": _ua(), "Referer": f"{p.scheme}://{p.netloc}/"}
     with httpx.Client(timeout=30.0, follow_redirects=True, headers=headers) as client:
         return client.get(url)
 

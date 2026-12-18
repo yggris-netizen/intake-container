@@ -109,7 +109,7 @@ def run_research(scope: RunScope, storage_dir: Path, *,
 
     runs.set_run_status(engine, run_key, "in_progress")
     summary = {"run_key": run_key, "sources": 0, "documents": 0,
-               "specs": 0, "evidence": 0, "paused": False}
+               "specs": 0, "evidence": 0, "paused": False, "failed": 0}
 
     for job in runs.pending_jobs(engine, run_key):
         if int(job["attempts"]) >= int(job["max_attempts"]):
@@ -131,11 +131,14 @@ def run_research(scope: RunScope, storage_dir: Path, *,
                 summary["paused"] = True
                 break
             runs.set_job_status(engine, job["job_key"], "failed", error=str(exc))
+            summary["failed"] += 1
             continue
         runs.set_job_status(engine, job["job_key"], "completed")
 
     if not summary["paused"]:
-        runs.set_run_status(engine, run_key, "completed")
+        all_failed = (summary["failed"] > 0
+                      and summary["sources"] == 0 and summary["documents"] == 0)
+        runs.set_run_status(engine, run_key, "failed" if all_failed else "completed")
 
     review_queue.scan_missing_evidence(engine)
     return summary
