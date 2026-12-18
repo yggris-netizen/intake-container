@@ -11,3 +11,4 @@ out/
 dist/
 build/
 *.log
+var/
